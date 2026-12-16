@@ -67,9 +67,73 @@ fn trace(@builtin(global_invocation_id) gid:vec3u){
         for(var layer=0;layer<6;layer++){
             if(hit.id==0xffffffffu){break;}
             let id=tris[hit.id].w;
-            if(id!=4u&&id!=7u){break;}
-            if(rand()<select(0.536,0.13,id==4u)){break;}
-            o+=d*(hit.t+0.005);
+            if(id==7u){
+                if(rand()<0.536){break;}
+                o+=d*(hit.t+0.005);
+            }else if(id==4u){
+                // A thin pane has two interfaces. Transmitted rays keep their direction.
+                let face=tris[hit.id];
+                let weights=vec3f(1-hit.u-hit.v,hit.u,hit.v);
+                let sn=normalize(norm(face.x)*weights.x+norm(face.y)*weights.y+norm(face.z)*weights.z);
+                let ns=faceForward(sn,d,sn);
+                let p=o+d*hit.t;
+                let nv=clamp(-dot(ns,d),0.001,1.0);
+                let f0=0.04;
+                let fr=f0+(1-f0)*pow(1-nv,5);
+                let reflectance=2*fr/(1+fr);
+                let st=uv(face.x)*weights.x+uv(face.y)*weights.y+uv(face.z)*weights.z;
+                let rough=clamp(sampleMat(id,st).a.w,0.09,0.24);
+                // Sample the narrow reflection lobe rather than hoping a uniform
+                // emitter sample lands on a near-mirror highlight.
+                let tangent=normalize(cross(select(vec3f(0,0,1),vec3f(1,0,0),abs(ns.z)>0.95),ns));
+                let phi=6.2831853*rand();
+                let u=rand();
+                let slope=rough*rough*sqrt(u/max(1-u,1e-6));
+                let micro=normalize(ns+slope*(cos(phi)*tangent+sin(phi)*cross(ns,tangent)));
+                var refl=reflect(d,micro);
+                if(dot(refl,ns)<=0){refl=reflect(d,ns);}
+                let origin=p+ns*0.008;
+                for(var li=0u;li<3u;li++){
+                    let light=scene.lights[li];
+                    let delta=light.positionGain.xyz-origin;
+                    let dir=light.directionCone.xyz;
+                    let area=light.halfWidthArea.w;
+                    var l=refl;
+                    var distance=length(delta);
+                    var response=0.0;
+                    if(area>0){
+                        let denom=dot(dir,refl);
+                        if(denom>=-1e-6){continue;}
+                        distance=dot(delta,dir)/denom;
+                        if(distance<=0){continue;}
+                        let offset=distance*refl-delta;
+                        let x=light.halfWidthArea.xyz;
+                        let y=light.halfHeightRange2.xyz;
+                        if(abs(dot(offset,x))>dot(x,x)||abs(dot(offset,y))>dot(y,y)){continue;}
+                        response=reflectance*6.2831853/area;
+                    }else{
+                        l=delta/distance;
+                        let nl=dot(ns,l);
+                        if(nl<=0){continue;}
+                        let nh=clamp(dot(normalize(l-d),ns),0,1);
+                        let a2=pow(rough,4);
+                        let den=1+nh*nh*(a2-1);
+                        let vis=nl*sqrt(a2+(1-a2)*nv*nv)+nv*sqrt(a2+(1-a2)*nl*nl);
+                        response=reflectance*a2*nl/(den*den*2*vis*(distance*distance+1));
+                    }
+                    if(castRay(origin,l,distance,true).id!=0xffffffffu){continue;}
+                    let fall=max(0.0,1-pow(distance*distance/light.halfHeightRange2.w,2));
+                    let gain=light.positionGain.w*fall*fall*response;
+                    rgb+=r*light.rgb.xyz*gain;
+                    codec+=decode(scene.display,a*light.codeA.xyz,b*light.codeB.xyz)*gain;
+                }
+                // Reflected scene geometry and direct emitter hits are disjoint.
+                if(rand()<reflectance){
+                    o=origin;d=refl;
+                }else{
+                    o=p-ns*0.008;
+                }
+            }else{break;}
             hit=castRay(o,d,3000,false);
         }
     }
