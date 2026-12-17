@@ -61,6 +61,7 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
  var d=normalize(m[3].xyz+xy.x*m[0].xyz/dot(m[0].xyz,m[0].xyz)+xy.y*m[1].xyz/dot(m[1].xyz,m[1].xyz));
  var o=scene.eyeExposure.xyz;
  var rgb=vec3f(0);var codec=vec3f(0);
+ var guide=vec2f(0);
  var r=vec3f(1);var a=r;var b=r;
  for(var bounce=0;bounce<5;bounce++){
     var hit=castRay(o,d,3000,false);
@@ -160,6 +161,9 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
     if(dot(normal,g)<0.05||dot(normal,d)>0){normal=g;}
     o+=d*hit.t+g*0.004;
     let base=clamp(decode(scene.albedo,mat.a.xyz,mat.b.xyz),vec3f(0),vec3f(1));
+    if(bounce==0){
+        guide=vec2f(length(o-scene.eyeExposure.xyz),dot(base,vec3f(0.2126,0.7152,0.0722)));
+    }
     let metal=clamp(mat.b.w,0,1);let rough=clamp(mat.a.w,0.12,1);
     let alpha2=pow(rough,4);
     let nv=max(0.001,dot(normal,-d));
@@ -216,7 +220,7 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
     if(dot(d,g)<=0){break;}
  }
  let old=pixels[index];let rate=1/f32(params.y+1);
- pixels[index]=Pixel(mix(old.rgb,vec4f(rgb,1),rate),mix(old.codec,vec4f(codec,1),rate));
+ pixels[index]=Pixel(mix(old.rgb,vec4f(rgb,guide.x),rate),mix(old.codec,vec4f(codec,guide.y),rate));
 }
 @group(0) @binding(7) var<storage,read> image:array<Pixel>;
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
@@ -225,6 +229,33 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
 @fragment fn show(@builtin(position) p:vec4f)->@location(0) vec4f{
  let right=u32(p.x)>=params.z-params.x;
  if(!right&&u32(p.x)>=params.x){return vec4f(0.047,0.055,0.071,1);}
- let px=image[u32(p.y)*params.x+u32(p.x)-select(0u,params.z-params.x,right)];
- return vec4f(srgb(select(px.rgb.xyz,px.codec.xyz,right)*scene.eyeExposure.w),1);
+ let x=u32(p.x)-select(0u,params.z-params.x,right);
+ let index=u32(p.y)*params.x+x;
+ let px=image[index];
+ var color=select(px.rgb.xyz,px.codec.xyz,right);
+ // Mobile only. Filter the displayed frame, never the path accumulation.
+ // Both views share depth, diffuse albedo and joint radiance edge weights.
+ if(params.x<=512u){
+    let center=vec2i(i32(x),i32(p.y));
+    let sigma=0.075+0.32*inverseSqrt(f32(params.y+1));
+    let scale=0.12/max(scene.eyeExposure.w,0.0001);
+    var total=1.0;
+    for(var j=-1;j<=1;j++){
+        for(var i=-1;i<=1;i++){
+            let q=center+vec2i(i,j);
+            if((i==0&&j==0)||any(q<vec2i(0))||any(q>=vec2i(i32(params.x)))){continue;}
+            let tap=image[u32(q.y)*params.x+u32(q.x)];
+            let dz=(tap.rgb.w-px.rgb.w)/max(0.001,px.rgb.w*0.012);
+            let da=(tap.codec.w-px.codec.w)/0.085;
+            let dr=(tap.rgb.xyz-px.rgb.xyz)/(scale+abs(tap.rgb.xyz)+abs(px.rgb.xyz));
+            let dc=(tap.codec.xyz-px.codec.xyz)/(scale+abs(tap.codec.xyz)+abs(px.codec.xyz));
+            let edge=max(dot(dr,dr),dot(dc,dc))/(3*sigma*sigma);
+            let weight=exp2(-0.48*f32(i*i+j*j)-dz*dz-da*da-edge);
+            color+=weight*select(tap.rgb.xyz,tap.codec.xyz,right);
+            total+=weight;
+        }
+    }
+    color/=total;
+ }
+ return vec4f(srgb(color*scene.eyeExposure.w),1);
 }

@@ -1,4 +1,4 @@
-import {createRenderer,getFile,subtract} from './renderer.js?v=mobile1';
+import {createRenderer,getFile,subtract} from './renderer.js?v=mobile3';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -11,7 +11,7 @@ const mobile=navigator.userAgentData?.mobile===true||
     /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Silk\//i.test(navigator.userAgent)||
     (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const low=mobile&&(navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4);
-const limit=mobile?(low?64:128):256;
+const limit=mobile?(low?128:256):256;
 const keys = new Set();
 const sliders = [];
 let scene, render, yaw, pitch, distance, drag, frame, lastTime;

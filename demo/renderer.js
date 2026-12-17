@@ -151,7 +151,7 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
     const t=j=>'textureSampleLevel(map'+(3*slot+j)+',filt,p,0)';
     return (i===ids[0]?'default':'case '+i)+':{return Surface('+t(0)+','+t(1)+','+t(2)+');}';
  }).join('\n');
- const shader=(await (await getFile('path.wgsl?v=mobile1')).text()).replace('// MATERIALS',declarations+
+ const shader=(await (await getFile('path.wgsl?v=mobile3')).text()).replace('// MATERIALS',declarations+
     '\nfn sampleMat(id:u32,p:vec2f)->Surface{switch id{'+cases+'}}');
  const module=await compile(device,source+shader.replace('const blender=false;', 'const blender='+(scene.key==='Blender')+';'));
  const compute=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'trace'}});
