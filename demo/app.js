@@ -1,10 +1,17 @@
-import {createRenderer,getFile,subtract} from './renderer.js';
+import {createRenderer,getFile,subtract} from './renderer.js?v=mobile1';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
 const popup = $('reference');
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
 const state = {preset:0,gains:[1,1,1],ev:0};
+// iPadOS can report a Mac desktop identity. A touchscreen alone does not
+// identify a phone, and resizing a desktop window must not change its tier.
+const mobile=navigator.userAgentData?.mobile===true||
+    /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Silk\//i.test(navigator.userAgent)||
+    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const low=mobile&&(navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4);
+const limit=mobile?(low?32:64):256;
 const keys = new Set();
 const sliders = [];
 let scene, render, yaw, pitch, distance, drag, frame, lastTime;
@@ -21,7 +28,7 @@ function requestDraw() {
     schedule();
 }
 function schedule() {
-    if(busy)return;
+    if(busy||document.hidden)return;
     if (!frame && render) frame=requestAnimationFrame(draw);
 }
 function draw(time) {
@@ -38,12 +45,14 @@ function draw(time) {
     state.eye=state.target.map((x,i)=>x-distance*direction[i]);
     busy=true;
     const version=generation;
-    render(state,sample).then(()=>{
+    const active=render;
+    render(state,sample,()=>version!==generation||document.hidden).then(()=>{
         busy=false;
+        if(document.hidden)return;
         if(version!==generation||keys.size){requestDraw();return;}
-        $('live').textContent='PT · '+(++sample)+' / 256 spp';
-        if(sample<256)schedule();
-    }).catch(error=>{busy=false;status(error.message);});
+        $('live').textContent='PT · '+(++sample)+' / '+limit+' spp';
+        if(sample<limit)schedule();
+    }).catch(error=>{busy=false;if(active===render)status(error.message);else schedule();});
 }
 function resetCamera() {
     state.target=[...scene.target];
@@ -203,7 +212,7 @@ function centerPopup() {
     positionPopup((innerWidth-popup.offsetWidth)/2,(innerHeight-popup.offsetHeight)/2);
 }
 function toggleReference() {
-    if(!render)return;
+    if(!scene||$('gt').disabled)return;
     popup.hidden=!popup.hidden;
     $('gt').setAttribute('aria-pressed',!popup.hidden);
     if (!popup.hidden) {
@@ -222,6 +231,7 @@ const observer=new ResizeObserver(resize);
 sceneButtons.forEach((button,i)=>button.onclick=()=>{if(i!==current)start(i).catch(failed);});
 function failed(error){
     status(error.message);
+    $('live').textContent='Offline reference';
     current=-1;
     sceneButtons.forEach(b=>b.disabled=false);
 }
@@ -250,6 +260,9 @@ async function start(index) {
     const folder=['assets/Blender/','assets/','assets/Maya/'][index];
     scene=await (await getFile(folder+'scene.json')).json();
     scene.folder=folder;
+    scene.mobile=mobile;
+    scene.side=mobile?(low?128:256):1024;
+    $('sampleLimit').textContent=limit;
     scene.scale=[3.6,1,0.22][index];
     if(index!==1)scene.target=scene.eye.map((x,i)=>x+[720,200,44][index]*(scene.target[i]-x)/300);
     scene.initial=Math.hypot(...subtract(scene.target,scene.eye));
@@ -267,9 +280,9 @@ async function start(index) {
     resize();
     observer.observe(document.querySelector('main'));
     window.addEventListener('resize',resize);
-    render=await createRenderer(view,scene,status);
     $('gt').disabled=false;
-    $('live').textContent='PT · 0 / 256 spp';
+    render=await createRenderer(view,scene,status);
+    $('live').textContent='PT · 0 / '+limit+' spp';
     sceneButtons.forEach(b=>b.disabled=false);
     $('loading').hidden=true;
 
@@ -277,4 +290,8 @@ async function start(index) {
     $('live').classList.add('ready');
     requestDraw();
 }
+document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&busy){generation++;sample=0;}
+    if(!document.hidden&&sample<limit)schedule();
+});
 start(0).catch(failed);

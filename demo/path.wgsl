@@ -51,7 +51,8 @@ fn rand()->f32{
  return f32((x>>22u)^x)*2.3283064e-10;
 }
 @compute @workgroup_size(8,8)
-fn trace(@builtin(global_invocation_id) gid:vec3u){
+fn trace(@builtin(global_invocation_id) localId:vec3u){
+ let gid=localId+vec3u(0,params.w,0);
  let side=params.x;let index=gid.y*side+gid.x;
  if(any(gid.xy>=vec2u(side))){return;}
  seed=index+params.y*side*side;

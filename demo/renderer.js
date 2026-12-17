@@ -24,16 +24,18 @@ export async function getFile(path) {
 }
 
 export async function createRenderer(canvas, scene, status) {
-    const adapter = await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
-    if (!adapter) throw Error('WebGPU unavailable. Enable hardware acceleration in Chrome or Edge.');
+    const adapter = await navigator.gpu?.requestAdapter({powerPreference:scene.mobile?'low-power':'high-performance'});
+    if (!adapter) throw Error('WebGPU unavailable. Open Spectral reference to view the offline result.');
     const device = await adapter.requestDevice();
-    device.lost.then(info => info.reason!=='destroyed' && status('GPU disconnected. Reload this page. '+info.message));
+    let lost=false;
+    device.lost.then(info=>{lost=true;if(info.reason!=='destroyed')status('GPU disconnected. Select another scene or open Spectral reference.');});
     device.addEventListener('uncapturederror', e => status(e.error.message));
     const context = canvas.getContext('webgpu');
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({device,format,alphaMode:'opaque'});
     const source=await (await getFile('scene.wgsl')).text();
     const uniform=device.createBuffer({size:800,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    try{
     function geometry(bytes,usage) {
         const buffer = device.createBuffer({size:bytes.length,usage,mappedAtCreation:true});
         new Uint8Array(buffer.getMappedRange()).set(bytes);
@@ -44,8 +46,9 @@ export async function createRenderer(canvas, scene, status) {
     async function loadObject(obj){
         if(obj.constant||obj.name==='b_lightbulb_0')return null;
         const name=['m_brass_vase','b_brass_vase_0'].includes(obj.name)?'assets/brass':scene.folder+obj.name;
-        const bytes=new Uint8Array(await unzip(name+'.pt'));
-        const side=obj.size, count=side*side;
+        const path=scene.mobile?'assets/mobile/'+name.split('/').pop():name;
+        const bytes=new Uint8Array(await unzip(path+'.pt'));
+        const side=scene.mobile?256:obj.size, count=side*side;
         if(bytes.length!==20*count)throw Error('Invalid texture size: '+name);
         let offset=0;
         function texture(half){
@@ -111,12 +114,14 @@ export async function createRenderer(canvas, scene, status) {
     }
 
     const trace=await tracer({device,source,uniform,format,geometry,meshes,canvas,context,scene});
-    function draw(state,sample){
+    function draw(state,sample,changed){
+        if(lost)throw Error('GPU disconnected. Select another scene or open Spectral reference.');
         if(!sample)device.queue.writeBuffer(uniform,0,uniforms(state));
-        return trace(sample);
+        return trace(sample,changed);
     }
     draw.dispose=()=>device.destroy();
     return draw;
+    }catch(error){device.destroy();throw error;}
 }
 
 async function unzip(name){
@@ -146,7 +151,7 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
     const t=j=>'textureSampleLevel(map'+(3*slot+j)+',filt,p,0)';
     return (i===ids[0]?'default':'case '+i)+':{return Surface('+t(0)+','+t(1)+','+t(2)+');}';
  }).join('\n');
- const shader=(await (await getFile('path.wgsl')).text()).replace('// MATERIALS',declarations+
+ const shader=(await (await getFile('path.wgsl?v=mobile1')).text()).replace('// MATERIALS',declarations+
     '\nfn sampleMat(id:u32,p:vec2f)->Surface{switch id{'+cases+'}}');
  const module=await compile(device,source+shader.replace('const blender=false;', 'const blender='+(scene.key==='Blender')+';'));
  const compute=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'trace'}});
@@ -158,7 +163,7 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
     const buffer=geometry(new Uint8Array(data,offset,size),GPUBufferUsage.STORAGE);offset+=size;
     return {buffer};
  });
- const side=1024;
+ const side=scene.side;
  const pixels={buffer:device.createBuffer({size:side*side*32,usage:GPUBufferUsage.STORAGE})};
  const params={buffer:device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})};
  const filter=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',minFilter:'linear',magFilter:'linear'});
@@ -166,17 +171,32 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
  const bindings=(pipeline,ids)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:ids.map(binding=>({binding,resource:resources[binding]}))});
  const cg=bindings(compute,resources.map((_,i)=>i).filter(i=>i!==7));
  const dg=bindings(display,[0,5,7]);
- return sample=>{
+ let rows=scene.mobile?32:side;
+ return async (sample,changed)=>{
+    const started=performance.now();
     const width=Math.max(2*side,Math.round(side*canvas.clientWidth/canvas.clientHeight));
     if(canvas.width!==width||canvas.height!==side){canvas.width=width;canvas.height=side;}
-    device.queue.writeBuffer(params.buffer,0,new Uint32Array([side,sample,width,0]));
+    for(let y=0;y<side;y+=rows){
+    if(changed())return;
+    device.queue.writeBuffer(params.buffer,0,new Uint32Array([side,sample,width,y]));
     const encoder=device.createCommandEncoder();
     const c=encoder.beginComputePass();
-    c.setPipeline(compute);c.setBindGroup(0,cg);c.dispatchWorkgroups(side/8,side/8);c.end();
+    c.setPipeline(compute);c.setBindGroup(0,cg);c.dispatchWorkgroups(side/8,Math.min(rows,side-y)/8);c.end();
+    if(y+rows<side){
+        device.queue.submit([encoder.finish()]);
+        await device.queue.onSubmittedWorkDone();
+        continue;
+    }
     const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
     pass.setPipeline(display);pass.setBindGroup(0,dg);pass.draw(3);pass.end();
     device.queue.submit([encoder.finish()]);
-    return device.queue.onSubmittedWorkDone();
+    await device.queue.onSubmittedWorkDone();
+    }
+    if(scene.mobile){
+        const elapsed=performance.now()-started;
+        if(elapsed>200)rows=Math.max(8,rows/2);
+        else if(elapsed<45)rows=Math.min(128,rows*2);
+    }
  };
 }
 
