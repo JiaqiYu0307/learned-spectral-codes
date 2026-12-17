@@ -11,7 +11,7 @@ const mobile=navigator.userAgentData?.mobile===true||
     /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Silk\//i.test(navigator.userAgent)||
     (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const low=mobile&&(navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4);
-const limit=mobile?(low?32:64):256;
+const limit=mobile?(low?64:128):256;
 const keys = new Set();
 const sliders = [];
 let scene, render, yaw, pitch, distance, drag, frame, lastTime;
@@ -261,7 +261,7 @@ async function start(index) {
     scene=await (await getFile(folder+'scene.json')).json();
     scene.folder=folder;
     scene.mobile=mobile;
-    scene.side=mobile?(low?128:256):1024;
+    scene.side=mobile?(low?256:512):1024;
     $('sampleLimit').textContent=limit;
     scene.scale=[3.6,1,0.22][index];
     if(index!==1)scene.target=scene.eye.map((x,i)=>x+[720,200,44][index]*(scene.target[i]-x)/300);
