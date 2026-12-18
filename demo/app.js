@@ -11,7 +11,25 @@ const mobile=navigator.userAgentData?.mobile===true||
     /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Silk\//i.test(navigator.userAgent)||
     (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const low=mobile&&(navigator.deviceMemory<=4||navigator.hardwareConcurrency<=4);
-const limit=mobile?(low?128:256):256;
+const defaultLimit=low?128:256;
+let limit=defaultLimit;
+const quality=$('quality');
+const levels=mobile?[defaultLimit/2,defaultLimit,defaultLimit*2]:[256,512,1024,2048];
+levels.forEach((n,i)=>{
+    const label=mobile?['Low','Medium','High'][i]+' · '+n:n+' spp';
+    quality.add(new Option(label,String(n),n===limit,n===limit));
+});
+quality.onchange=()=>{
+    limit=Number(quality.value);
+    $('sampleLimit').textContent=limit;
+    if(!render)return;
+    updateProgress();
+    if(sample<limit)schedule();
+};
+function updateProgress(){
+    const count=sample>limit?sample:sample+' / '+limit;
+    $('live').textContent='PT · '+count+' spp';
+}
 const keys = new Set();
 const sliders = [];
 let scene, render, yaw, pitch, distance, drag, frame, lastTime;
@@ -33,7 +51,7 @@ function schedule() {
 }
 function draw(time) {
     frame=0;
-    if(!render)return;
+    if(!render||sample>=limit)return;
     const dt=Math.min((time-(lastTime??time))/1000,0.04);
     lastTime=time;
     const forward=Number(keys.has('w'))-Number(keys.has('s'));
@@ -50,7 +68,8 @@ function draw(time) {
         busy=false;
         if(document.hidden)return;
         if(version!==generation||keys.size){requestDraw();return;}
-        $('live').textContent='PT · '+(++sample)+' / '+limit+' spp';
+        sample++;
+        updateProgress();
         if(sample<limit)schedule();
     }).catch(error=>{busy=false;if(active===render)status(error.message);else schedule();});
 }
@@ -84,6 +103,7 @@ function setupCamera() {
     };
     $('reset').onclick=resetCamera;
     window.onkeydown=e=>{
+        if (e.target===quality && /^[wasdlrk]$/i.test(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault();
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         const key=e.key.toLowerCase();
         if (['w','a','s','d'].includes(key)) {
