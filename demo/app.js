@@ -1,4 +1,4 @@
-import {createRenderer,getFile,subtract} from './renderer.js?v=filter1';
+import {createRenderer,getFile,subtract} from './renderer.js?v=ball1';
 
 const $ = id => document.getElementById(id);
 const view = $('view');

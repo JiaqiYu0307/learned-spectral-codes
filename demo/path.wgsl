@@ -62,6 +62,7 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
  var o=scene.eyeExposure.xyz;
  var rgb=vec3f(0);var codec=vec3f(0);
  var guide=vec2f(0);
+ var onBall=false;
  var r=vec3f(1);var a=r;var b=r;
  for(var bounce=0;bounce<5;bounce++){
     var hit=castRay(o,d,3000,false);
@@ -69,6 +70,8 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
         for(var layer=0;layer<6;layer++){
             if(hit.id==0xffffffffu){break;}
             let id=tris[hit.id].w;
+            // Tag the visible sphere before stochastic transmission.
+            if(bounce==0 && layer==0){onBall=id==7u;}
             if(id==7u){
                 if(rand()<0.536){break;}
                 o+=d*(hit.t+0.005);
@@ -220,11 +223,19 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
     if(dot(d,g)<=0){break;}
  }
  let old=pixels[index];let rate=1/f32(params.y+1);
- pixels[index]=Pixel(mix(old.rgb,vec4f(rgb,guide.x),rate),mix(old.codec,vec4f(codec,guide.y),rate));
+ // Keep the object flag in the sign bit of the depth guide only.
+ var accumulated=mix(old.rgb,vec4f(rgb,guide.x),rate);
+ let depth=mix(abs(old.rgb.w),guide.x,rate);
+ accumulated.w=select(depth,-max(depth,1e-7),onBall);
+ pixels[index]=Pixel(accumulated,mix(old.codec,vec4f(codec,guide.y),rate));
 }
 @group(0) @binding(7) var<storage,read> image:array<Pixel>;
 @vertex fn screen(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(select(-1.0,3.0,i==1),select(-1.0,3.0,i==2),0,1);
+}
+fn jointLuma(v:Pixel)->f32{
+ let y=vec3f(0.2126,0.7152,0.0722);
+ return max(dot(v.rgb.xyz,y),dot(v.codec.xyz,y));
 }
 @fragment fn show(@builtin(position) p:vec4f)->@location(0) vec4f{
  let right=u32(p.x)>=params.z-params.x;
@@ -240,13 +251,20 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
     let sigma=0.075+0.32*inverseSqrt(f32(params.y+1));
     let scale=0.12/max(scene.eyeExposure.w,0.0001);
     var total=1.0;
+    let ball=blender && px.rgb.w<0.0;
+    var adjacent=0;
+    var brightest=0.0;
     let radius=select(2,1,params.x<=512u);
     for(var j=-radius;j<=radius;j++){
         for(var i=-radius;i<=radius;i++){
             let q=center+vec2i(i,j);
             if((i==0&&j==0)||any(q<vec2i(0))||any(q>=vec2i(i32(params.x)))){continue;}
             let tap=image[u32(q.y)*params.x+u32(q.x)];
-            let dz=(tap.rgb.w-px.rgb.w)/max(0.001,px.rgb.w*0.012);
+            if(ball && tap.rgb.w<0.0 && abs(i)<=1 && abs(j)<=1){
+                brightest=max(brightest,jointLuma(tap));
+                adjacent++;
+            }
+            let dz=(abs(tap.rgb.w)-abs(px.rgb.w))/max(0.001,abs(px.rgb.w)*0.012);
             let da=(tap.codec.w-px.codec.w)/0.085;
             let dr=(tap.rgb.xyz-px.rgb.xyz)/(scale+abs(tap.rgb.xyz)+abs(px.rgb.xyz));
             let dc=(tap.codec.xyz-px.codec.xyz)/(scale+abs(tap.codec.xyz)+abs(px.codec.xyz));
@@ -257,6 +275,16 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
         }
     }
     color/=total;
+    // A contiguous highlight has bright neighbors. Leave silhouettes alone.
+    if(ball && adjacent==8){
+        let peak=jointLuma(px);
+        let threshold=1.6*brightest+scale;
+        if(peak>threshold){
+            // Shared multiplier keeps RGB/codec ratios and chromaticity.
+            let targetLuma=1.15*brightest+scale;
+            color*=mix(1.0,targetLuma/peak,smoothstep(threshold,1.5*threshold,peak));
+        }
+    }
  }
  return vec4f(srgb(color*scene.eyeExposure.w),1);
 }
