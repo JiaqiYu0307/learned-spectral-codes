@@ -555,7 +555,7 @@
   ],
   "presets": [
     {
-      "name": "Blender 1",
+      "name": "Blue-Cyan",
       "ids": [
         485,
         423,
@@ -755,7 +755,7 @@
       ]
     },
     {
-      "name": "Blender 2",
+      "name": "Violet-Green",
       "ids": [
         490,
         99,
@@ -955,7 +955,7 @@
       ]
     },
     {
-      "name": "Blender 3",
+      "name": "Amber",
       "ids": [
         10,
         407,

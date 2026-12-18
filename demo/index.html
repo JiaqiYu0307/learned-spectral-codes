@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spectral Codes · WebGPU Path Tracing</title>
-<link rel="stylesheet" href="style.css?v=spp1">
+<link rel="stylesheet" href="style.css?v=filter1">
 </head>
 <body>
 <header><a class="brand" href="../" aria-label="Back to the research project"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>SPECTRAL CODES</a><span class="divider"></span><span class="descriptor">Real-time ray tracing · WebGPU</span>
@@ -18,7 +18,7 @@
 <div class="label left"><b></b>RGB</div><div class="label right"><b></b>Learned Codec</div>
 <div id="loading" role="status">Starting WebGPU…</div>
 </div>
-<div class="camera"><span><strong>Drag</strong> orbit</span><span><strong>Scroll</strong> zoom</span><span><strong>W A S D</strong> move</span><span><strong>L</strong> lighting</span><label class="quality">Samples <select id="quality" aria-label="Samples per pixel"></select></label><button id="reset">↺ &nbsp;Reset view <kbd>R</kbd></button></div>
+<div class="camera"><span><strong>Drag</strong> orbit</span><span><strong>Scroll</strong> zoom</span><span><strong>W A S D</strong> move</span><span><strong>L</strong> lighting</span><label class="quality">Samples <select id="quality" aria-label="Samples per pixel"></select></label><button id="denoise" aria-pressed="false" title="Toggle edge-aware denoising">Denoise</button><button id="reset">↺ &nbsp;Reset view <kbd>R</kbd></button></div>
 <p class="guide"><kbd>K</kbd> Compare colors with a static 47-band spectral reference for the selected lighting preset. Full-spectrum rendering is too slow to run live in this demo.</p>
 <section id="controls" aria-label="Lighting and exposure"></section>
 <section class="intro" aria-label="How to use this demo">
@@ -32,9 +32,9 @@
 <p>Press <kbd>R</kbd> and click <b>Reset lighting</b> to match the reference. Press <kbd>K</kbd> to open or close the image. Drag its title bar to move it.</p>
 <p>The reference was rendered offline in UE5 using 47 wavelengths. It follows the lighting preset and stays fixed as you move.</p></div>
 </section>
-<footer>Use a WebGPU-capable browser. Phones and tablets use lighter textures and edge-aware denoising. Scenes load on demand. <a href="../">Return to the paper site ↗</a></footer>
+<footer>Use a WebGPU-capable browser. Denoise smooths both views without restarting sampling. It starts on for phones and tablets. Scenes load on demand. <a href="../">Return to the paper site ↗</a></footer>
 </main>
 <aside id="reference" hidden><div id="handle">Spectral reference <small id="refName"></small><button id="close" aria-label="Close reference">×</button></div><img id="refImage" draggable="false" alt="Static spectral reference at the starting camera and default light levels"><p>Static 47-band reference · Initial camera, default light levels and exposure.</p></aside>
-<script type="module" src="app.js?v=spp1"></script>
+<script type="module" src="app.js?v=filter1"></script>
 </body>
 </html>

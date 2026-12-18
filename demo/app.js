@@ -1,4 +1,4 @@
-import {createRenderer,getFile,subtract} from './renderer.js?v=mobile3';
+import {createRenderer,getFile,subtract} from './renderer.js?v=filter1';
 
 const $ = id => document.getElementById(id);
 const view = $('view');
@@ -30,6 +30,14 @@ function updateProgress(){
     const count=sample>limit?sample:sample+' / '+limit;
     $('live').textContent='PT · '+count+' spp';
 }
+const denoise=$('denoise');
+let filtered=mobile;
+denoise.setAttribute('aria-pressed',filtered);
+denoise.onclick=()=>{
+    filtered=!filtered;
+    denoise.setAttribute('aria-pressed',filtered);
+    render?.setDenoise(filtered);
+};
 const keys = new Set();
 const sliders = [];
 let scene, render, yaw, pitch, distance, drag, frame, lastTime;
@@ -278,7 +286,7 @@ async function start(index) {
     sliders.length=0;
     $('controls').replaceChildren();$('presets').replaceChildren();
     const folder=['assets/Blender/','assets/','assets/Maya/'][index];
-    scene=await (await getFile(folder+'scene.json')).json();
+    scene=await (await getFile(folder+'scene.json?v=filter1')).json();
     scene.folder=folder;
     scene.mobile=mobile;
     scene.side=mobile?(low?256:512):1024;
@@ -302,6 +310,7 @@ async function start(index) {
     window.addEventListener('resize',resize);
     $('gt').disabled=false;
     render=await createRenderer(view,scene,status);
+    render.setDenoise(filtered);
     $('live').textContent='PT · 0 / '+limit+' spp';
     sceneButtons.forEach(b=>b.disabled=false);
     $('loading').hidden=true;

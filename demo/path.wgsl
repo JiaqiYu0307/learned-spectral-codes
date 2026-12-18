@@ -233,15 +233,16 @@ fn trace(@builtin(global_invocation_id) localId:vec3u){
  let index=u32(p.y)*params.x+x;
  let px=image[index];
  var color=select(px.rgb.xyz,px.codec.xyz,right);
- // Mobile only. Filter the displayed frame, never the path accumulation.
+ // Filter the displayed frame, never the path accumulation.
  // Both views share depth, diffuse albedo and joint radiance edge weights.
- if(params.x<=512u){
+ if(params.w!=0u){
     let center=vec2i(i32(x),i32(p.y));
     let sigma=0.075+0.32*inverseSqrt(f32(params.y+1));
     let scale=0.12/max(scene.eyeExposure.w,0.0001);
     var total=1.0;
-    for(var j=-1;j<=1;j++){
-        for(var i=-1;i<=1;i++){
+    let radius=select(2,1,params.x<=512u);
+    for(var j=-radius;j<=radius;j++){
+        for(var i=-radius;i<=radius;i++){
             let q=center+vec2i(i,j);
             if((i==0&&j==0)||any(q<vec2i(0))||any(q>=vec2i(i32(params.x)))){continue;}
             let tap=image[u32(q.y)*params.x+u32(q.x)];

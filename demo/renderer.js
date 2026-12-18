@@ -119,6 +119,7 @@ export async function createRenderer(canvas, scene, status) {
         if(!sample)device.queue.writeBuffer(uniform,0,uniforms(state));
         return trace(sample,changed);
     }
+    draw.setDenoise=trace.setDenoise;
     draw.dispose=()=>device.destroy();
     return draw;
     }catch(error){device.destroy();throw error;}
@@ -151,7 +152,7 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
     const t=j=>'textureSampleLevel(map'+(3*slot+j)+',filt,p,0)';
     return (i===ids[0]?'default':'case '+i)+':{return Surface('+t(0)+','+t(1)+','+t(2)+');}';
  }).join('\n');
- const shader=(await (await getFile('path.wgsl?v=mobile3')).text()).replace('// MATERIALS',declarations+
+ const shader=(await (await getFile('path.wgsl?v=filter1')).text()).replace('// MATERIALS',declarations+
     '\nfn sampleMat(id:u32,p:vec2f)->Surface{switch id{'+cases+'}}');
  const module=await compile(device,source+shader.replace('const blender=false;', 'const blender='+(scene.key==='Blender')+';'));
  const compute=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'trace'}});
@@ -170,12 +171,31 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
  const resources=[{buffer:uniform},...buffers,pixels,params,filter,pixels,...maps];
  const bindings=(pipeline,ids)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:ids.map(binding=>({binding,resource:resources[binding]}))});
  const cg=bindings(compute,resources.map((_,i)=>i).filter(i=>i!==7));
- const dg=bindings(display,[0,5,7]);
+ // Display parameters are independent of the tile offset used for tracing.
+ const displayParams={buffer:device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})};
+ const dg=device.createBindGroup({layout:display.getBindGroupLayout(0),entries:[
+    {binding:0,resource:resources[0]},{binding:5,resource:displayParams},{binding:7,resource:pixels}
+ ]});
+ let filtered=false,lastSample=-1;
+ function present(){
+    if(lastSample<0)return;
+    device.queue.writeBuffer(displayParams.buffer,0,new Uint32Array([side,lastSample,canvas.width,Number(filtered)]));
+    const encoder=device.createCommandEncoder();
+    const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
+    pass.setPipeline(display);pass.setBindGroup(0,dg);pass.draw(3);pass.end();
+    device.queue.submit([encoder.finish()]);
+ }
+ trace.setDenoise=value=>{
+    filtered=value;
+    present();
+ };
  let rows=scene.mobile?32:side;
- return async (sample,changed)=>{
+ return trace;
+ async function trace(sample,changed){
     const started=performance.now();
     const width=Math.max(2*side,Math.round(side*canvas.clientWidth/canvas.clientHeight));
     if(canvas.width!==width||canvas.height!==side){canvas.width=width;canvas.height=side;}
+    lastSample=-1;
     for(let y=0;y<side;y+=rows){
     if(changed())return;
     device.queue.writeBuffer(params.buffer,0,new Uint32Array([side,sample,width,y]));
@@ -187,9 +207,9 @@ export async function tracer({device,source,uniform,format,geometry,meshes,canva
         await device.queue.onSubmittedWorkDone();
         continue;
     }
-    const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store'}]});
-    pass.setPipeline(display);pass.setBindGroup(0,dg);pass.draw(3);pass.end();
     device.queue.submit([encoder.finish()]);
+    lastSample=sample;
+    present();
     await device.queue.onSubmittedWorkDone();
     }
     if(scene.mobile){
